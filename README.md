@@ -7,7 +7,7 @@ The app being tested is a simple weather assistant for a smart speaker. It answe
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
-![Tests](https://img.shields.io/badge/reference_checks-passing-2ea44f?style=flat-square)
+
 
 ---
 
