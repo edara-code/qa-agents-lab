@@ -1,0 +1,255 @@
+You are a senior QA engineer. Write automated API tests in Python with pytest for the Home Speaker
+weather skill described below. You only have the requirements, the API reference, and the recorded test data.
+
+Rules for the test file:
+1. Write one pytest file. Use the `client` fixture that is already provided; it is a FastAPI TestClient, so
+   call `client.get(...)` and `client.post(...)`. Do not import the app and do not set environment variables.
+2. Name every test `test_rNN_<short_description>`, where NN is the requirement it checks (for example
+   `test_r05_umbrella_when_rain_chance_high`). Each test checks one requirement.
+3. The tests run in recorded mode. Use the recorded test data to work out exact expected values.
+4. Cover every requirement, including edge cases and error responses.
+5. Also write 3 to 5 smoke tests marked `@pytest.mark.live`, named `test_rNN_live_<description>`. These also run
+   against the real Open-Meteo API, where the weather and dates are unknown, so they may only check things
+   that are true for any real weather (status code, fields present, value types, units, source).
+6. Return only the Python code, in one code block.
+
+
+============================================================
+
+# Home Speaker weather skill: requirements
+
+The weather skill answers weather questions for a smart speaker. It gets weather data from Open-Meteo (https://open-meteo.com), a public weather service.
+
+| ID | Requirement |
+|---|---|
+| R01 | A city name is resolved to a place. If no place matches, the skill returns HTTP 404 with `{"error": "I couldn't find that place."}`. An empty city also returns this error. |
+| R02 | A city may include a qualifier after a comma: a US state abbreviation (`Dublin, CA`), a country code (`Dublin, IE`) or a country name (`Dublin, Ireland`). US state abbreviations are checked first, so `Dublin, CA` means Dublin, California. Only places that match the qualifier are used; if none match, R01 applies. Without a qualifier, the first search result is used. |
+| R03 | Temperatures are in Celsius by default. With `units=fahrenheit`, they are converted with F = C × 9/5 + 32. All temperatures are rounded to the nearest whole degree, with halves rounded up (15.5 → 16). Any other units value returns HTTP 400 with `{"error": "Units must be celsius or fahrenheit."}`. |
+| R04 | Days are counted in the city's local time zone. "today" is the current date where the city is, "tomorrow" is the next date there, and a number N means N days after today there. |
+| R05 | An umbrella is needed if the day's maximum chance of rain is 40% or more, or the day's expected rain is 1.0 mm or more. |
+| R06 | Forecasts are available for today and the next 6 days (day 0 to 6). A day number from 7 upward returns HTTP 400 with `{"error": "I can only forecast up to 7 days ahead."}`. Any other day value (for example `yesterday` or `-1`) returns HTTP 400 with `{"error": "Day must be today, tomorrow, or a number of days ahead from 0 to 6."}`. |
+| R07 | Weather codes are described in words: 0 Clear; 1, 2 Partly cloudy; 3 Cloudy; 45, 48 Fog; 51, 53, 55 Drizzle; 61, 63, 65 Rain; 71, 73, 75 Snow; 80, 81, 82 Rain showers; 95, 96, 99 Thunderstorm; any other code Unknown. |
+| R08 | If the weather service times out, returns an error, or sends unusable data, the skill returns HTTP 503 with `{"error": "Weather is unavailable right now."}`. It never makes up weather. |
+| R09 | Every successful weather answer includes `"source": "Open-Meteo (CC BY 4.0)"`. |
+
+
+============================================================
+
+# Home Speaker weather skill: API reference
+
+All endpoints return JSON. Errors return `{"error": "<message>"}` with the status code given in the requirements.
+
+## GET /weather/current
+
+Query parameters: `city` (required), `units` (`celsius` or `fahrenheit`, default `celsius`).
+
+```json
+{"city": "San Francisco", "region": "California", "country": "US",
+ "temperature": 16, "units": "celsius", "conditions": "Fog", "source": "Open-Meteo (CC BY 4.0)"}
+```
+
+## GET /weather/forecast
+
+Query parameters: `city` (required), `day` (`today`, `tomorrow`, or a number of days ahead; default `today`), `units` (default `celsius`).
+
+```json
+{"city": "San Francisco", "region": "California", "country": "US", "date": "2026-07-14",
+ "high": 19, "low": 13, "units": "celsius", "conditions": "Fog",
+ "rain_chance": 10, "rain_mm": 0.0, "source": "Open-Meteo (CC BY 4.0)"}
+```
+
+`date` is the local date of the forecast day (YYYY-MM-DD). `rain_chance` is the day's maximum chance of rain in percent; `rain_mm` is the day's expected rain in millimetres.
+
+## GET /weather/umbrella
+
+Query parameters: `city` (required), `day` (default `today`).
+
+```json
+{"city": "San Francisco", "region": "California", "country": "US", "date": "2026-07-17",
+ "umbrella": true, "reason": "70% chance of rain", "source": "Open-Meteo (CC BY 4.0)"}
+```
+
+`reason` is one of:
+- `"<chance>% chance of rain"` when the umbrella is needed because of the chance of rain
+- `"<mm> mm of rain expected"` when it is needed only because of the expected rain
+- `"<chance>% chance of rain, <mm> mm expected"` when no umbrella is needed
+
+## POST /ask
+
+Body: `{"text": "<question>"}`. Understands questions that contain `in <city>` at the end, optionally followed by `today`, `tomorrow` or `in <N> days`, and optionally `in fahrenheit`.
+
+- Questions with the word `umbrella` give umbrella advice.
+- Questions with a day give a forecast; questions without a day give the current weather.
+
+The response contains `answer` (a sentence), `intent` (`umbrella`, `forecast` or `current`) and the same fields as the matching endpoint. Answer formats:
+
+| Intent | Answer |
+|---|---|
+| umbrella, needed | `Yes, take an umbrella in <city> <when>: <reason>.` |
+| umbrella, not needed | `No umbrella needed in <city> <when>: <reason>.` |
+| forecast | `<When> in <city>: <conditions>, high <high>°C, low <low>°C, <rain_chance>% chance of rain.` |
+| current | `Right now in <city>: <conditions>, <temperature>°C.` |
+
+`<when>` is `today`, `tomorrow` or `in <N> days` (capitalised at the start of a sentence). With `in fahrenheit`, `°C` becomes `°F`. If no city is found in the question, the response is HTTP 400 with `{"error": "Sorry, I didn't catch which city."}`.
+
+## GET /health
+
+```json
+{"status": "ok", "build": "correct", "mode": "recorded"}
+```
+
+## Recorded mode (used for testing)
+
+Tests run in recorded mode: the skill reads saved Open-Meteo responses instead of calling the internet, and the clock is fixed at **2026-07-15 04:30 UTC**. The saved data is listed in `test_data.md`. Cities not listed there are unknown (404).
+
+To test R08, send the header `X-Simulate-Upstream: timeout` or `X-Simulate-Upstream: error` with any weather request. The city search still works, and the forecast request then fails in that way. This header works only in recorded mode.
+
+
+============================================================
+
+# Recorded test data
+
+In recorded mode the clock is fixed at **2026-07-15 04:30 UTC**. Temperatures below are the raw Celsius values from the weather service, before rounding or conversion.
+
+## City search results
+
+| Search name | Results, in order |
+|---|---|
+| san francisco | San Francisco, California, US (United States) |
+| dublin | Dublin, Leinster, IE (Ireland); Dublin, California, US (United States); Dublin, Ohio, US (United States) |
+| seattle | Seattle, Washington, US (United States) |
+| phoenix | Phoenix, Arizona, US (United States) |
+| london | London, England, GB (United Kingdom) |
+| tokyo | Tokyo, Tokyo, JP (Japan) |
+
+Any other search name returns no results.
+
+## San Francisco, California, US
+
+Time zone America/Los_Angeles (UTC offset -7 h). Local time at the recorded clock: 2026-07-14 21:30. Current: 15.5 °C, weather code 45.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-14 | 45 | 18.5 | 12.5 | 10 | 0.0 |
+| 2026-07-15 | 3 | 19.0 | 13.0 | 20 | 0.0 |
+| 2026-07-16 | 2 | 21.0 | 13.5 | 15 | 0.0 |
+| 2026-07-17 | 61 | 17.0 | 12.0 | 70 | 3.2 |
+| 2026-07-18 | 63 | 16.5 | 11.5 | 85 | 6.8 |
+| 2026-07-19 | 0 | 22.0 | 13.0 | 0 | 0.0 |
+| 2026-07-20 | 1 | 20.5 | 13.5 | 5 | 0.0 |
+
+## Dublin, Leinster, IE
+
+Time zone Europe/Dublin (UTC offset +1 h). Local time at the recorded clock: 2026-07-15 05:30. Current: 13.6 °C, weather code 61.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-15 | 61 | 17.4 | 11.2 | 85 | 4.2 |
+| 2026-07-16 | 63 | 16.0 | 10.5 | 70 | 2.8 |
+| 2026-07-17 | 3 | 18.5 | 12.0 | 20 | 0.0 |
+| 2026-07-18 | 2 | 19.0 | 12.5 | 10 | 0.0 |
+| 2026-07-19 | 0 | 21.0 | 13.0 | 0 | 0.0 |
+| 2026-07-20 | 80 | 15.5 | 10.0 | 60 | 1.6 |
+| 2026-07-21 | 95 | 14.0 | 9.5 | 90 | 8.0 |
+
+## Dublin, California, US
+
+Time zone America/Los_Angeles (UTC offset -7 h). Local time at the recorded clock: 2026-07-14 21:30. Current: 20.0 °C, weather code 0.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-14 | 0 | 33.0 | 16.0 | 0 | 0.0 |
+| 2026-07-15 | 1 | 35.5 | 17.2 | 0 | 0.0 |
+| 2026-07-16 | 0 | 31.2 | 15.5 | 5 | 0.0 |
+| 2026-07-17 | 2 | 29.0 | 14.8 | 5 | 0.0 |
+| 2026-07-18 | 3 | 27.4 | 14.0 | 10 | 0.0 |
+| 2026-07-19 | 45 | 24.0 | 13.5 | 15 | 0.0 |
+| 2026-07-20 | 0 | 30.0 | 15.0 | 0 | 0.0 |
+
+## Dublin, Ohio, US
+
+Time zone America/New_York (UTC offset -4 h). Local time at the recorded clock: 2026-07-15 00:30. Current: 22.5 °C, weather code 3.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-15 | 3 | 27.0 | 18.0 | 25 | 0.0 |
+| 2026-07-16 | 61 | 24.5 | 17.5 | 65 | 3.1 |
+| 2026-07-17 | 0 | 28.0 | 18.5 | 5 | 0.0 |
+| 2026-07-18 | 1 | 29.5 | 19.0 | 10 | 0.0 |
+| 2026-07-19 | 80 | 26.0 | 18.0 | 50 | 1.4 |
+| 2026-07-20 | 2 | 27.5 | 18.5 | 20 | 0.0 |
+| 2026-07-21 | 0 | 30.0 | 20.0 | 0 | 0.0 |
+
+## Seattle, Washington, US
+
+Time zone America/Los_Angeles (UTC offset -7 h). Local time at the recorded clock: 2026-07-14 21:30. Current: 16.5 °C, weather code 3.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-14 | 3 | 22.0 | 14.0 | 39 | 0.0 |
+| 2026-07-15 | 61 | 19.5 | 13.0 | 40 | 0.4 |
+| 2026-07-16 | 2 | 23.0 | 14.5 | 15 | 0.0 |
+| 2026-07-17 | 51 | 20.0 | 13.5 | 30 | 1.2 |
+| 2026-07-18 | 80 | 18.0 | 12.0 | 55 | 2.0 |
+| 2026-07-19 | 0 | 25.0 | 15.0 | 0 | 0.0 |
+| 2026-07-20 | 63 | 17.0 | 11.5 | 75 | 5.5 |
+
+## Phoenix, Arizona, US
+
+Time zone America/Phoenix (UTC offset -7 h). Local time at the recorded clock: 2026-07-14 21:30. Current: 37.5 °C, weather code 0.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-14 | 0 | 43.0 | 30.0 | 0 | 0.0 |
+| 2026-07-15 | 0 | 44.5 | 31.0 | 0 | 0.0 |
+| 2026-07-16 | 1 | 42.0 | 29.5 | 10 | 0.0 |
+| 2026-07-17 | 95 | 38.0 | 27.0 | 35 | 3.0 |
+| 2026-07-18 | 0 | 41.0 | 29.0 | 5 | 0.0 |
+| 2026-07-19 | 0 | 42.5 | 30.5 | 0 | 0.0 |
+| 2026-07-20 | 2 | 43.0 | 31.0 | 0 | 0.0 |
+
+## London, England, GB
+
+Time zone Europe/London (UTC offset +1 h). Local time at the recorded clock: 2026-07-15 05:30. Current: 15.0 °C, weather code 63.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-15 | 63 | 20.0 | 13.0 | 90 | 6.5 |
+| 2026-07-16 | 65 | 19.0 | 12.0 | 95 | 12.0 |
+| 2026-07-17 | 61 | 21.0 | 13.0 | 65 | 2.1 |
+| 2026-07-18 | 3 | 23.0 | 14.0 | 25 | 0.0 |
+| 2026-07-19 | 2 | 24.0 | 15.0 | 10 | 0.0 |
+| 2026-07-20 | 1 | 25.0 | 15.0 | 5 | 0.0 |
+| 2026-07-21 | 0 | 26.0 | 16.0 | 0 | 0.0 |
+
+## Tokyo, Tokyo, JP
+
+Time zone Asia/Tokyo (UTC offset +9 h). Local time at the recorded clock: 2026-07-15 13:30. Current: 28.4 °C, weather code 2.
+
+| Date | Weather code | Max °C | Min °C | Max rain chance % | Rain mm |
+|---|---|---|---|---|---|
+| 2026-07-15 | 2 | 31.0 | 24.0 | 20 | 0.0 |
+| 2026-07-16 | 80 | 29.0 | 23.0 | 60 | 3.5 |
+| 2026-07-17 | 81 | 28.0 | 23.0 | 70 | 6.0 |
+| 2026-07-18 | 3 | 30.0 | 24.0 | 40 | 0.4 |
+| 2026-07-19 | 80 | 32.0 | 25.0 | 10 | 1.2 |
+| 2026-07-20 | 1 | 33.0 | 26.0 | 10 | 0.0 |
+| 2026-07-21 | 95 | 30.0 | 25.0 | 80 | 9.0 |
+
+
+============================================================
+
+# Provided fixture (tests_generated/conftest.py)
+
+```python
+"""Shared setup for the generated tests: a `client` fixture that calls the weather skill in-process."""
+import pytest
+from fastapi.testclient import TestClient
+
+from weather_skill.app import app
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+```

@@ -1,0 +1,106 @@
+{
+  "san francisco": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "San Francisco",
+        "latitude": 37.77,
+        "longitude": -122.42,
+        "country_code": "US",
+        "country": "United States",
+        "admin1": "California",
+        "timezone": "America/Los_Angeles"
+      }
+    ]
+  },
+  "dublin": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "Dublin",
+        "latitude": 53.33,
+        "longitude": -6.25,
+        "country_code": "IE",
+        "country": "Ireland",
+        "admin1": "Leinster",
+        "timezone": "Europe/Dublin"
+      },
+      {
+        "id": 1001,
+        "name": "Dublin",
+        "latitude": 37.7,
+        "longitude": -121.94,
+        "country_code": "US",
+        "country": "United States",
+        "admin1": "California",
+        "timezone": "America/Los_Angeles"
+      },
+      {
+        "id": 1002,
+        "name": "Dublin",
+        "latitude": 40.1,
+        "longitude": -83.11,
+        "country_code": "US",
+        "country": "United States",
+        "admin1": "Ohio",
+        "timezone": "America/New_York"
+      }
+    ]
+  },
+  "seattle": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "Seattle",
+        "latitude": 47.61,
+        "longitude": -122.33,
+        "country_code": "US",
+        "country": "United States",
+        "admin1": "Washington",
+        "timezone": "America/Los_Angeles"
+      }
+    ]
+  },
+  "phoenix": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "Phoenix",
+        "latitude": 33.45,
+        "longitude": -112.07,
+        "country_code": "US",
+        "country": "United States",
+        "admin1": "Arizona",
+        "timezone": "America/Phoenix"
+      }
+    ]
+  },
+  "london": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "London",
+        "latitude": 51.51,
+        "longitude": -0.13,
+        "country_code": "GB",
+        "country": "United Kingdom",
+        "admin1": "England",
+        "timezone": "Europe/London"
+      }
+    ]
+  },
+  "tokyo": {
+    "results": [
+      {
+        "id": 1000,
+        "name": "Tokyo",
+        "latitude": 35.69,
+        "longitude": 139.69,
+        "country_code": "JP",
+        "country": "Japan",
+        "admin1": "Tokyo",
+        "timezone": "Asia/Tokyo"
+      }
+    ]
+  }
+}
